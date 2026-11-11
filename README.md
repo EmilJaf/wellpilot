@@ -8,8 +8,7 @@ Oil wells produce less over time, and engineers have to tell why (the reservoir 
 
 Why it matters: engineers spend up to 30% of their time searching for data and about as much again getting it into shape ([IPTC 12035](https://www.earthdoc.org/content/papers/10.3997/2214-4609-pdb.148.iptc12035)), and one large operator found spreadsheet work took as much as 70% of its production engineers' time ([Hart Energy](https://hartenergy.com/ep/exclusives/lets-give-production-engineers-break-21562)). A problem found late costs production: unplanned deferment at one Omani field was 3.7% of its potential against 1% for the industry's best ([SPE-214005-MS](https://squ.elsevierpure.com/ar/publications/excelling-in-subsurface-unscheduled-deferment-showcasing-best-in-)). And engineers check AI by hand: in a 2026 survey of over 400 engineering professionals and students, 86% used AI and 6% trusted its results without hesitation ([Omni Calculator](https://allwork.space/2026/02/86-of-u-s-engineers-use-ai-but-only-6-fully-trust-it-2026-survey-finds/)). WellPilot does the data work and the checking. Sources and caveats: [docs/impact-evidence.md](docs/impact-evidence.md).
 
-- Live demo: https://wellpilot.fly.dev (recorded answers open without a key; live questions are rate-limited)
-- Run it yourself, no key needed: [how](#run-it-yourself-with-no-api-key)
+- Run it yourself, no key needed: [how](#run-it-yourself-with-no-api-key) (the hosted demo ran from Oct 28 to Nov 11, 2026 and is now offline)
 - Demo video (3 min): https://youtu.be/sfALFx8DpYM
 
 Built for the Meta Global AI Developer Hackathon (Oct 26 - Nov 4, 2026), Indie track, "Push the Frontier". The data is Equinor's open Volve field (Norwegian North Sea, 2008-2016).
@@ -224,7 +223,7 @@ With Docker (about a minute to build), then open http://localhost:8080:
 git clone https://github.com/EmilJaf/wellpilot && cd wellpilot
 scripts/fetch_data.sh
 docker build -t wellpilot .
-docker run --rm -p 8080:8080 -e FEATURED_RUNS="$(sed -n 's/.*FEATURED_RUNS = "\(.*\)"/\1/p' fly.toml)" wellpilot
+docker run --rm -p 8080:8080 wellpilot
 ```
 
 Without Docker (needs uv, Node.js and pnpm), from the repository root:
@@ -244,7 +243,7 @@ cd frontend && pnpm install && pnpm dev
 
 `scripts/smoke_image.sh wellpilot` checks such an image the way CI does (health, the page, the recorded runs replay, a new question refused without a key, a clean stop).
 
-Data: `scripts/fetch_data.sh` downloads the processed data the live site runs on (a release asset of this repository, 46 MB, checked against the sha256 pinned in `deploy/data.env`) into `data/processed`. To build it yourself instead, download these files from the Volve dataset:
+Data: `scripts/fetch_data.sh` downloads the processed data the recorded answers were made with (a release asset of this repository, 46 MB, checked against the sha256 pinned in `deploy/data.env`) into `data/processed`. To build it yourself instead, download these files from the Volve dataset:
 - `Production_data/Volve production data.xlsx` into `data/raw/production/`;
 - `Reports/Volve PUD .pdf` into `data/raw/reports/Volve_PUD.pdf`;
 - `Well_logs/14.DIV. REPORTS/15_9-F-12/COMPLETION_REPORT_3.PDF` (F-11 B's completion report) into `data/raw/reports/F11B_Completion_FWR.pdf`.
@@ -271,39 +270,26 @@ cd backend && uv run pytest && uv run ruff check .   # fast tests; add -m "slow 
 cd frontend && pnpm lint && pnpm build
 ```
 
-## Deploy
+## Hosting
 
-One Docker image: the API serves the built frontend and the processed data, so the app runs as one process on one machine (runs, the token budget and the rate limits live in its memory). The configuration targets [Fly.io](https://fly.io).
+One Docker image: the API serves the built frontend and the processed data, so the app runs as one process on one machine (runs, the token budget and the rate limits live in its memory). CI builds the image on every push and runs `scripts/smoke_image.sh` on it (no API key, so no tokens).
 
-Every push to `main` that passes CI deploys itself (the `deploy` job in `.github/workflows/ci.yml`): it downloads the pinned data, builds the image, runs `scripts/smoke_image.sh` on it (no API key, so no tokens), deploys that same image with `flyctl deploy --local-only --image`, and checks the live site with `scripts/smoke_live.sh` (it runs the new commit, lists and replays the featured runs). It compares the commit that is live (`/api/health` reports it) with the new one and skips the deploy when only docs or tests changed: a restart cuts runs in flight. Actions → CI → Run workflow deploys `main` again by hand.
-
-After an ingest change, `scripts/publish_data.sh` uploads `data/processed` as a new release asset and pins it in `deploy/data.env`; commit that file and push. The featured runs are `FEATURED_RUNS` in `fly.toml`, and each must be frozen in `backend/tests/fixtures/runs` (a test checks).
-
-By hand, build and smoke-test the image first:
+To take live questions, pass the model key and turn on the public limits:
 
 ```bash
-scripts/fetch_data.sh                 # or run the ingest
-docker build --build-arg GIT_COMMIT=$(git rev-parse HEAD) -t wellpilot:smoke .
-scripts/smoke_image.sh
+docker run -p 8080:8080 \
+  -e BASETEN_API_KEY=... \
+  -e OPERATOR_KEY=$(openssl rand -hex 24) \
+  -e FIREWORKS_API_KEY=... \
+  -e MODAL_TOKEN_ID=... -e MODAL_TOKEN_SECRET=... \
+  wellpilot
 ```
 
-Setting up a new app, once:
+`OPERATOR_KEY` lifts the limits for you: in the browser console, `localStorage.operatorKey = '<the operator key>'`. `FIREWORKS_API_KEY` lets Muse Spark Open on Fireworks take over when Baseten's key or credits stop; the Modal token enables `run_python` in Modal Sandboxes. Both are optional.
 
-```bash
-brew install flyctl
-fly auth login
-fly launch --copy-config --no-deploy        # creates the app; it may pick another name
-fly secrets set BASETEN_API_KEY=...          # the model key, never committed
-fly secrets set OPERATOR_KEY=$(openssl rand -hex 24)   # lifts the public limits for you
-fly secrets set MODAL_TOKEN_ID=... MODAL_TOKEN_SECRET=...   # run_python in Modal Sandboxes (optional)
-fly secrets set FIREWORKS_API_KEY=...        # Muse Spark Open on Fireworks takes over when Baseten's key or credits stop
-fly deploy --ha=false
-gh secret set FLY_API_TOKEN --body "$(fly tokens create deploy)"   # for the deploy job
-```
+The image sets `PUBLIC=true`, so it lists only `FEATURED_RUNS` (set in the `Dockerfile`; each must be frozen in `backend/tests/fixtures/runs`, a test checks). Public limits (settings in `backend/src/wellpilot/config.py`, each overridable by an environment variable): 3 runs at once, 6 runs per visitor per hour, 3M tokens per day (`DAILY_TOKEN_BUDGET`), 600 s per run, 14 steps per run. Agent-written SQL is checked before it runs and runs in its own process, capped at 768 MB of memory (DuckDB's own limit does not bound lists built in one call).
 
-In the browser console of the deployed site, `localStorage.operatorKey = '<the operator key>'` lets your own runs skip the per-visitor and daily limits.
-
-Public limits (settings in `backend/src/wellpilot/config.py`, overridable with Fly secrets): 3 runs at once, 6 runs per visitor per hour, 6M tokens per day on the live site (`DAILY_TOKEN_BUDGET` in `fly.toml`; 3M by default), 600 s per run, 14 steps per run. Agent-written SQL is checked before it runs and runs in its own process, capped at 768 MB of memory (DuckDB's own limit does not bound lists built in one call), and the list of runs shows only `FEATURED_RUNS`.
+After an ingest change, `scripts/publish_data.sh` uploads `data/processed` as a new release asset and pins it in `deploy/data.env`; commit that file and push.
 
 ## License
 

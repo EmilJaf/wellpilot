@@ -1,8 +1,7 @@
-"""What the deploy job relies on: the featured runs ship in the image, the data is pinned,
-and the live site says which commit it runs."""
+"""What the Docker image relies on: the featured runs ship in it, the data is pinned, and
+the server says which commit it runs."""
 
 import re
-import tomllib
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -14,9 +13,11 @@ ROOT = Path(__file__).parents[2]
 
 
 def test_the_featured_runs_ship_in_the_image() -> None:
-    """fly.toml's FEATURED_RUNS are what the public site lists; the image holds only the runs
-    frozen in tests/fixtures/runs, so a featured run missing there would vanish from it."""
-    featured = tomllib.loads((ROOT / "fly.toml").read_text())["env"]["FEATURED_RUNS"]
+    """The Dockerfile's FEATURED_RUNS are what the image lists in public; it holds only the
+    runs frozen in tests/fixtures/runs, so a featured run missing there would vanish from it."""
+    found = re.search(r"FEATURED_RUNS=([0-9a-f,]+)", (ROOT / "Dockerfile").read_text())
+    assert found
+    featured = found.group(1)
     runs = featured.split(",")
     assert runs and len(set(runs)) == len(runs)
     missing = [r for r in runs if not (ROOT / "backend/tests/fixtures/runs" / f"{r}.json").exists()]
