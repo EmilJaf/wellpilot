@@ -4,10 +4,16 @@
 
 WellPilot reads a field's daily production data, well-work reports, production logs and development plan, runs real analysis on them (decline fits, event detection, forecasts) and answers in plain words. A deterministic checker sends the answer back until every number, date and quote is found in the tool result it cites. It is built and tested on Equinor's open Volve field data (Norwegian North Sea, 2008-2016).
 
-- **Demo video (3 min):** https://youtu.be/sfALFx8DpYM
-- **Try it:** the hosted demo is offline. [Run it locally with no API key](#running-locally): the recorded answers replay with their checks and evidence, and every data view works.
+- **Live demo:** https://wellpilot.fly.dev. The recorded answers replay step by step with their checks and sources, and every data tab works; no API key needed. New questions are off there, since it runs without a model key.
+- **Or run it locally:** [with no API key](#running-locally), or [with a key](#hosting-with-live-questions) to ask your own questions.
 
 ![Given data only up to the end of 2010, the agent found where F-12's decline changed, fitted from there, and forecast 2011 within 6%](frontend/public/og.png)
+
+**At a glance**
+
+- One question: about a minute and about $0.43 of model time, against an estimated 7-13 hours by hand (our estimate, not a timing).
+- Forecast backtest: median error 13.8% vs 27.6% for the textbook whole-history fit (25 forecasts, 3 wells; a check, not a benchmark).
+- Every number in an answer links to the tool result that produced it.
 
 ## The problem
 
@@ -294,7 +300,7 @@ After an ingest change, `scripts/publish_data.sh` uploads `data/processed` as a 
 
 ### Hosting with live questions
 
-One Docker image: the API serves the built frontend and the processed data, so the app runs as one process on one machine (runs, the token budget and the rate limits live in its memory). CI builds the image on every push and runs `scripts/smoke_image.sh` on it (no API key, so no tokens).
+One Docker image: the API serves the built frontend and the processed data, so the app runs as one process on one machine (runs, the token budget and the rate limits live in its memory). CI builds the image on every push and runs `scripts/smoke_image.sh` on it (no API key, so no tokens). The live demo runs this image on Fly.io with no key (`fly.toml`; deploy with `scripts/fetch_data.sh && fly deploy`).
 
 To take live questions, pass the model key and turn on the public limits:
 
@@ -318,3 +324,5 @@ Code: [MIT](LICENSE). Volve data: the Equinor Open Data Licence, see [Data: Volv
 ## Origin
 
 Started at the Meta Global AI Developer Hackathon 2026 (October 26 - November 4).
+
+Hackathon demo video: https://youtu.be/sfALFx8DpYM
